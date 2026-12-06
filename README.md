@@ -4,8 +4,8 @@
 
 Solarium replaces anxious dark-mode crypto dashboards with a calm, physically reactive native Android instrument that only makes sense on a phone. Built from the official Solana Mobile Kotlin Jetpack Compose + Seeker Connect template (`npx solana-mobile@latest create solarium -t kotlin-compose-minimal`), Solarium turns live Coingecko market depth, historical market eras, and Solana wallet health into living flora, gravity-tilted water, watch-crown haptics, and verifiable Mobile Wallet Adapter seals.
 
-- **Installable Android APK (GitHub Release):** https://github.com/xyz0816/solarium/releases/latest
-- **Demo Video (YouTube):** *(Added on final submission)*
+- **Installable Android APK (GitHub Release v2.5.0):** https://github.com/xyz0816/solarium/releases/tag/v2.5.0
+- **Demo Video (YouTube):** https://youtu.be/wirlWuTM0Zc
 - **Zero-Key-Leak Backend Proxy:** https://solarium-api.jingqi-horror-site.workers.dev
 - **Track:** Long Tail Hackathon (Coingecko API × Superteam) — Seeker Mobile Apps
 
