@@ -11,11 +11,11 @@ Solarium replaces anxious dark-mode crypto dashboards with a calm, physically re
 
 ---
 
-## Screenshots (Captured Live on Android 15 + Fake Wallet MWA)
+## Screenshots (v2.0 Captured Live on Android 15 + Verified Fake Wallet MWA)
 
-| Sanctuary Terrarium | Spam Weed Pruning & MWA Seal | 13-Year Chrono Crown | Hardware & Field Notes |
-| --- | --- | --- | --- |
-| ![Sanctuary](docs/screenshots/01-sanctuary.png) | ![MWA Seal](docs/screenshots/02-mwa-seal.png) | ![Chrono](docs/screenshots/03-chrono.png) | ![Field Notes](docs/screenshots/04-field-notes.png) |
+| Sanctuary Terrarium | Interactive Specimen Sheet (GT Score + Jupiter) | Explore 51M+ & xStocks | 2013–2026 Chrono Growth | Hardware, MWA Tx & Live Push |
+| --- | --- | --- | --- | --- |
+| ![Sanctuary](docs/screenshots/01-sanctuary.png) | ![Specimen Sheet](docs/screenshots/02-specimen-sheet.png) | ![Explore](docs/screenshots/03-explore.png) | ![Chrono](docs/screenshots/04-chrono.png) | ![Field](docs/screenshots/05-field-notes.png) |
 
 ---
 

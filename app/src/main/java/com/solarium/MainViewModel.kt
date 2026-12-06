@@ -1,20 +1,27 @@
 package com.solarium
 
 import android.app.Application
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import com.funkatronics.encoders.Base58
 import com.solarium.data.ChronoHistory
+import com.solarium.data.DiscoverFeed
+import com.solarium.data.DiscoverItem
 import com.solarium.data.EcosystemData
+import com.solarium.data.GuardianRule
 import com.solarium.data.PulseData
 import com.solarium.data.SealRecord
 import com.solarium.data.SolariumApi
 import com.solarium.data.SolariumPrefs
+import com.solarium.data.SpecimenDetail
+import com.solarium.data.formatCompactUsd
 import com.solarium.hardware.HapticAcousticEngine
 import com.solarium.hardware.MotionSensorController
 import com.solarium.hardware.MotionState
+import com.solarium.hardware.SolariumAlertNotifier
 import com.solarium.widget.SolariumWidgetProvider
 import com.solanamobile.seekerconnect.DappIdentity
 import com.solanamobile.seekerconnect.SeekerConnect
@@ -23,6 +30,8 @@ import com.solanamobile.seekerconnect.SeekerConnectException
 import com.solanamobile.seekerconnect.android.MwaSeekerLink
 import com.solanamobile.seekerconnect.android.SharedPreferencesAuthorizationCache
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,23 +43,41 @@ import java.time.Instant
 
 enum class InstrumentTab(val label: String) {
     SANCTUARY("Sanctuary"),
+    EXPLORE("Explore"),
     CHRONO("Chrono"),
-    FIELD_NOTES("Field Notes"),
+    FIELD_NOTES("Field"),
+}
+
+enum class SanctuarySource(val label: String) {
+    SHOWCASE("Showcase"),
+    MY_GARDEN("My Garden"),
+    CUSTOM("Inspect"),
 }
 
 data class SolariumUiState(
     val activeTab: InstrumentTab = InstrumentTab.SANCTUARY,
+    val sanctuarySource: SanctuarySource = SanctuarySource.SHOWCASE,
+    val customWalletInput: String = "",
     val connectedAddress: String? = null,
-    val useShowcaseSpecimen: Boolean = true,
     val isWalletBusy: Boolean = false,
     val isLoadingData: Boolean = true,
     val statusBanner: String? = null,
     val pulse: PulseData = PulseData(),
     val ecosystem: EcosystemData = EcosystemData(),
     val prunedMints: Set<String> = emptySet(),
+    val plantedMints: Set<String> = emptySet(),
+    val discover: DiscoverFeed = DiscoverFeed(),
+    val searchQuery: String = "",
+    val searchResults: List<DiscoverItem> = emptyList(),
+    val isSearching: Boolean = false,
+    val selectedSpecimenMint: String? = null,
+    val specimenDetail: SpecimenDetail? = null,
+    val isLoadingSpecimen: Boolean = false,
     val chronoCoinId: String = "solana",
     val chrono: ChronoHistory = ChronoHistory(),
     val chronoIndex: Int = 0,
+    val gyroCrownEnabled: Boolean = false,
+    val guardianRules: List<GuardianRule> = emptyList(),
     val seals: List<SealRecord> = emptyList(),
     val soundEnabled: Boolean = true,
     val motion: MotionState = MotionState(),
@@ -79,24 +106,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(
         SolariumUiState(
             prunedMints = SolariumPrefs.loadPrunedMints(application),
+            plantedMints = SolariumPrefs.loadPlantedMints(application),
+            guardianRules = SolariumPrefs.loadGuardianRules(application),
             seals = SolariumPrefs.loadSeals(application),
         )
     )
     val uiState: StateFlow<SolariumUiState> = _uiState.asStateFlow()
+    private var searchJob: Job? = null
 
     init {
+        SolariumAlertNotifier.ensureChannel(application)
         seekerConnect.authorization
             .onEach { auth ->
                 val addr = auth?.accounts?.firstOrNull()?.address
                 _uiState.update { it.copy(connectedAddress = addr) }
-                if (addr != null && !_uiState.value.useShowcaseSpecimen) {
-                    refreshEcosystem(addr)
+                if (addr != null && _uiState.value.sanctuarySource == SanctuarySource.MY_GARDEN) {
+                    refreshActiveEcosystem()
                 }
             }
             .launchIn(viewModelScope)
 
         motionController.state
-            .onEach { ms -> _uiState.update { it.copy(motion = ms) } }
+            .onEach { ms ->
+                _uiState.update { it.copy(motion = ms) }
+                // Optional hands-free Gyroscope Chrono Crown scrubbing!
+                val st = _uiState.value
+                if (st.activeTab == InstrumentTab.CHRONO && st.gyroCrownEnabled && st.chrono.points.isNotEmpty()) {
+                    val norm = ((ms.tiltX + 0.75f) / 1.5f).coerceIn(0f, 1f)
+                    val targetIdx = (norm * st.chrono.points.lastIndex).toInt()
+                    if (targetIdx != st.chronoIndex) {
+                        setChronoIndex(targetIdx)
+                    }
+                }
+            }
             .launchIn(viewModelScope)
 
         viewModelScope.launch { seekerConnect.restore() }
@@ -109,13 +151,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (tab == InstrumentTab.CHRONO && _uiState.value.chrono.points.isEmpty()) {
             loadChrono(_uiState.value.chronoCoinId)
         }
+        if (tab == InstrumentTab.EXPLORE && _uiState.value.discover.featured.isEmpty()) {
+            loadDiscover()
+        }
     }
 
-    fun toggleSpecimenSource(useShowcase: Boolean) {
+    fun selectSanctuarySource(source: SanctuarySource) {
         haptics.tickCrown(1.05f)
-        _uiState.update { it.copy(useShowcaseSpecimen = useShowcase) }
-        val target = if (useShowcase) "showcase" else (_uiState.value.connectedAddress ?: "showcase")
-        refreshEcosystem(target)
+        _uiState.update { it.copy(sanctuarySource = source) }
+        if (source != SanctuarySource.CUSTOM) {
+            refreshActiveEcosystem()
+        }
+    }
+
+    fun updateCustomWalletInput(input: String) {
+        _uiState.update { it.copy(customWalletInput = input) }
+    }
+
+    fun inspectCustomWallet() {
+        val addr = _uiState.value.customWalletInput.trim()
+        if (addr.length < 28) {
+            _uiState.update { it.copy(statusBanner = "Enter a valid Solana wallet address (32–44 chars).") }
+            return
+        }
+        haptics.tickCrown(1.1f)
+        _uiState.update { it.copy(sanctuarySource = SanctuarySource.CUSTOM, statusBanner = "Inspecting ${addr.take(6)}…${addr.takeLast(4)}") }
+        refreshActiveEcosystem()
     }
 
     fun toggleSound() {
@@ -125,14 +186,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(soundEnabled = next) }
     }
 
+    fun toggleGyroCrown() {
+        val next = !_uiState.value.gyroCrownEnabled
+        haptics.tickCrown(if (next) 1.25f else 0.9f)
+        _uiState.update { it.copy(gyroCrownEnabled = next) }
+    }
+
     fun refreshAll() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingData = true, statusBanner = null) }
             try {
                 val pulse = SolariumApi.getPulse()
-                val targetWallet = if (_uiState.value.useShowcaseSpecimen) "showcase" else (_uiState.value.connectedAddress ?: "showcase")
-                val eco = SolariumApi.getEcosystem(targetWallet)
+                val eco = fetchCurrentEcosystem()
                 val chrono = SolariumApi.getChrono(_uiState.value.chronoCoinId)
+                val discover = runCatching { SolariumApi.getDiscover() }.getOrDefault(DiscoverFeed())
                 val lastIdx = (chrono.points.size - 1).coerceAtLeast(0)
                 _uiState.update {
                     it.copy(
@@ -141,6 +208,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ecosystem = eco,
                         chrono = chrono,
                         chronoIndex = lastIdx,
+                        discover = discover,
                     )
                 }
                 syncHomeWidget(eco)
@@ -155,10 +223,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshEcosystem(walletOrShowcase: String) {
+    private suspend fun fetchCurrentEcosystem(): EcosystemData {
+        val st = _uiState.value
+        return when (st.sanctuarySource) {
+            SanctuarySource.SHOWCASE -> SolariumApi.getEcosystem("showcase")
+            SanctuarySource.MY_GARDEN -> {
+                val target = st.connectedAddress ?: "11111111111111111111111111111111"
+                SolariumApi.getEcosystem(target, st.plantedMints)
+            }
+            SanctuarySource.CUSTOM -> {
+                val target = st.customWalletInput.trim().ifBlank { "showcase" }
+                SolariumApi.getEcosystem(target)
+            }
+        }
+    }
+
+    fun refreshActiveEcosystem() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingData = true) }
-            runCatching { SolariumApi.getEcosystem(walletOrShowcase) }
+            runCatching { fetchCurrentEcosystem() }
                 .onSuccess { eco ->
                     _uiState.update { it.copy(isLoadingData = false, ecosystem = eco) }
                     syncHomeWidget(eco)
@@ -166,6 +249,98 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { err ->
                     _uiState.update { it.copy(isLoadingData = false, statusBanner = "Sync error: ${err.message?.take(70)}") }
                 }
+        }
+    }
+
+    fun loadDiscover() {
+        viewModelScope.launch {
+            runCatching { SolariumApi.getDiscover() }
+                .onSuccess { feed -> _uiState.update { it.copy(discover = feed) } }
+        }
+    }
+
+    fun updateSearchQuery(q: String) {
+        _uiState.update { it.copy(searchQuery = q) }
+        searchJob?.cancel()
+        if (q.trim().isEmpty()) {
+            _uiState.update { it.copy(searchResults = emptyList(), isSearching = false) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(350L)
+            _uiState.update { it.copy(isSearching = true) }
+            runCatching { SolariumApi.searchTokens(q.trim()) }
+                .onSuccess { list -> _uiState.update { it.copy(searchResults = list, isSearching = false) } }
+                .onFailure { _uiState.update { it.copy(isSearching = false) } }
+        }
+    }
+
+    fun togglePlantMint(mint: String, symbol: String) {
+        haptics.tickCrown(1.18f)
+        val current = _uiState.value.plantedMints
+        val next = if (mint in current) current - mint else current + mint
+        SolariumPrefs.savePlantedMints(getApplication(), next)
+        val actionLabel = if (mint in next) "Planted $symbol in My Garden." else "Removed $symbol from My Garden."
+        _uiState.update { it.copy(plantedMints = next, statusBanner = actionLabel) }
+        if (_uiState.value.sanctuarySource == SanctuarySource.MY_GARDEN) {
+            refreshActiveEcosystem()
+        }
+    }
+
+    fun openSpecimenSheet(mint: String) {
+        haptics.tickCrown(1.08f)
+        _uiState.update { it.copy(selectedSpecimenMint = mint, specimenDetail = null, isLoadingSpecimen = true) }
+        viewModelScope.launch {
+            runCatching { SolariumApi.getSpecimenDetail(mint) }
+                .onSuccess { detail -> _uiState.update { it.copy(specimenDetail = detail, isLoadingSpecimen = false) } }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingSpecimen = false,
+                            selectedSpecimenMint = null,
+                            statusBanner = "Could not load specimen: ${err.message?.take(60)}",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun closeSpecimenSheet() {
+        _uiState.update { it.copy(selectedSpecimenMint = null, specimenDetail = null, isLoadingSpecimen = false) }
+    }
+
+    fun addGuardianRule(detail: SpecimenDetail) {
+        haptics.playSealCommitted()
+        val targetPrice = if (detail.priceUsd > 0) detail.priceUsd * 1.08 else 1.0
+        val rule = GuardianRule(
+            mint = detail.mint,
+            symbol = detail.symbol,
+            targetAboveUsd = targetPrice,
+            minLiquidityUsd = (detail.liquidityUsd * 0.5).coerceAtLeast(25_000.0),
+        )
+        val next = (listOf(rule) + _uiState.value.guardianRules.filterNot { it.mint == detail.mint }).take(8)
+        SolariumPrefs.saveGuardianRules(getApplication(), next)
+        _uiState.update { it.copy(guardianRules = next, statusBanner = "Guardian alert armed for ${detail.symbol} (> ${formatCompactUsd(targetPrice)}).") }
+    }
+
+    fun fireTestGuardianNotification() {
+        val p = _uiState.value.pulse
+        val eco = _uiState.value.ecosystem
+        haptics.playMarketHeartbeat(p.hapticPattern, p.hapticBpm)
+        val solStr = String.format("$%.2f (%+.2f%%)", p.solPriceUsd.takeIf { it > 0 } ?: eco.solPriceUsd, p.solChange24h)
+        val posted = SolariumAlertNotifier.postGuardianAlert(
+            context = getApplication(),
+            title = "Solarium Guardian · SOL $solStr",
+            body = "Sanctuary ${eco.ecosystemState} · ${eco.buyPressurePct}% buy flow · Liquidity ${formatCompactUsd(eco.totalLiquidityUsd)} (Coingecko API)",
+        )
+        _uiState.update {
+            it.copy(
+                statusBanner = if (posted) {
+                    "Live Android Guardian notification posted."
+                } else {
+                    "Enable notification permission to receive Seeker Guardian alerts."
+                }
+            )
         }
     }
 
@@ -213,7 +388,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         haptics.playPruneSnip()
         val next = _uiState.value.prunedMints + mint
         SolariumPrefs.savePrunedMints(getApplication(), next)
-        _uiState.update { it.copy(prunedMints = next, statusBanner = "Pruned spam airdrop from glass dome.") }
+        val remaining = _uiState.value.ecosystem.weeds.count { it.mint !in next }
+        _uiState.update {
+            it.copy(
+                prunedMints = next,
+                statusBanner = if (remaining == 0) "Glass dome pruned clean · Serene Balance restored." else "Snipped coral weed ($remaining remaining).",
+            )
+        }
+        syncHomeWidget(_uiState.value.ecosystem)
+    }
+
+    fun pruneAllWeeds() {
+        val allMints = _uiState.value.ecosystem.weeds.map { it.mint }.toSet()
+        if (allMints.isEmpty()) return
+        haptics.playPruneSnip()
+        val next = _uiState.value.prunedMints + allMints
+        SolariumPrefs.savePrunedMints(getApplication(), next)
+        _uiState.update {
+            it.copy(
+                prunedMints = next,
+                statusBanner = "Pruned all ${allMints.size} spam airdrops · Water clarity restored to 100%.",
+            )
+        }
         syncHomeWidget(_uiState.value.ecosystem)
     }
 
@@ -240,9 +436,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Real Mobile Wallet Adapter cryptographic signing ritual:
-     * Signs a timestamped Solarium Living Ecosystem Proof (Coingecko spot + liquidity + pruned count)
-     * via SeekerConnect.signMessages() and persists the verifiable Base58 signature.
+     * Real Solana Mobile Wallet Adapter Transaction Signing (`signTransactions`):
+     * Builds a real legacy Solana Memo v2 transaction via `/api/tx/memo`, signs it inside
+     * the user's Solana Mobile wallet (Fake Wallet / Seeker Seed Vault / Phantom),
+     * extracts the verifiable 64-byte Base58 transaction signature, and falls back gracefully
+     * to `signMessages` if RPC blockhash is unavailable.
      */
     fun sealEcosystemOnSolana(host: ComponentActivity) = host.lifecycleScope.launch {
         val addr = _uiState.value.connectedAddress
@@ -257,21 +455,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val activeWeeds = (eco.weeds.size - prunedCount).coerceAtLeast(0)
             val resolvedState = if (activeWeeds == 0 && eco.ecosystemState == "Needs Pruning") "Serene Balance" else eco.ecosystemState
 
-            val payload = buildString {
-                appendLine("SOLARIUM · LIVING ECOSYSTEM SEAL")
-                appendLine("Wallet: $addr")
-                appendLine("State: $resolvedState")
-                appendLine("Tracked USD: ${String.format("$%.2f", eco.totalUsd)}")
-                appendLine("SOL Spot (Coingecko): ${String.format("$%.2f", eco.solPriceUsd)}")
-                appendLine("Spam Weeds Pruned: $prunedCount")
-                appendLine("Timestamp: $nowIso")
+            val memoText = "SOLARIUM v2 | $resolvedState | ${formatCompactUsd(eco.totalUsd)} | SOL ${String.format("$%.2f", eco.solPriceUsd)} | Pruned:$prunedCount | $nowIso"
+
+            var sigB58: String? = null
+            var kind = "MWA Memo Tx"
+
+            // Primary: real Solana Memo v2 transaction signed via MWA signTransactions!
+            val memoTx = runCatching { SolariumApi.buildDevnetMemoTx(addr, memoText) }.getOrNull()
+            if (memoTx != null && memoTx.txBase64.isNotBlank()) {
+                val txBytes = Base64.decode(memoTx.txBase64, Base64.DEFAULT)
+                val signedTxBytes = seekerConnect.signTransactions(host, listOf(txBytes)).single()
+                // Signature bytes sit at offset [1..65) right after the 1-byte signature count
+                val sigBytes = if (signedTxBytes.size >= 65) signedTxBytes.copyOfRange(1, 65) else signedTxBytes
+                sigB58 = Base58.encodeToString(sigBytes)
+            } else {
+                kind = "MWA Signed Proof"
+                val sigBytes = seekerConnect.signMessages(host, listOf(addr), listOf(memoText.encodeToByteArray())).single()
+                sigB58 = Base58.encodeToString(sigBytes)
             }
-            val sigBytes = seekerConnect.signMessages(
-                host,
-                listOf(addr),
-                listOf(payload.encodeToByteArray()),
-            ).single()
-            val sigB58 = Base58.encodeToString(sigBytes)
+
             val rec = SealRecord(
                 timestampIso = nowIso,
                 wallet = addr,
@@ -279,12 +481,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 totalUsd = eco.totalUsd,
                 solPriceUsd = eco.solPriceUsd,
                 prunedCount = prunedCount,
-                signatureBase58 = sigB58,
+                signatureBase58 = sigB58!!,
+                kind = kind,
             )
             val updatedSeals = SolariumPrefs.addSeal(getApplication(), rec)
             _uiState.update { it.copy(seals = updatedSeals) }
             haptics.playSealCommitted()
-            "Ecosystem Sealed · Sig ${sigB58.take(8)}…${sigB58.takeLast(6)}"
+            "$kind Sealed · ${sigB58.take(8)}…${sigB58.takeLast(6)}"
         }
     }
 

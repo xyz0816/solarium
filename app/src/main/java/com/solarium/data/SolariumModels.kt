@@ -35,6 +35,7 @@ data class FloraSpecimen(
     val botanicalRole: String,
     val reason: String,
     val weight: Float,
+    val planted: Boolean = false,
 )
 
 data class SpamWeed(
@@ -61,6 +62,7 @@ data class EcosystemData(
     val seekerGenesisHolder: Boolean = false,
     val skrBalance: Double = 0.0,
     val verifiedCount: Int = 0,
+    val plantedCount: Int = 0,
     val spamCount: Int = 0,
     val flora: List<FloraSpecimen> = emptyList(),
     val weeds: List<SpamWeed> = emptyList(),
@@ -88,6 +90,58 @@ data class ChronoHistory(
     val points: List<ChronoPoint> = emptyList(),
 )
 
+data class DiscoverItem(
+    val mint: String,
+    val symbol: String,
+    val name: String,
+    val priceUsd: Double,
+    val change24h: Double,
+    val liquidityUsd: Double,
+    val category: String,
+)
+
+data class DiscoverFeed(
+    val featured: List<DiscoverItem> = emptyList(),
+    val trending: List<DiscoverItem> = emptyList(),
+)
+
+data class SpecimenDetail(
+    val mint: String,
+    val symbol: String,
+    val name: String,
+    val priceUsd: Double,
+    val change24h: Double,
+    val liquidityUsd: Double,
+    val volume24hUsd: Double,
+    val fdvUsd: Double,
+    val gtScore: Int,
+    val top10HolderPct: Double,
+    val holderCount: Int,
+    val isHoneypot: Boolean,
+    val mintRevoked: Boolean?,
+    val freezeRevoked: Boolean?,
+    val isRegulatedRwa: Boolean,
+    val buyPressurePct: Int,
+    val quote100UsdOut: Double,
+    val quotePriceImpactPct: Double,
+    val quoteRoute: String,
+    val sparkline7d: List<Double>,
+    val plainVerdict: String,
+)
+
+data class GuardianRule(
+    val mint: String,
+    val symbol: String,
+    val targetAboveUsd: Double,
+    val minLiquidityUsd: Double,
+)
+
+data class MemoTxPayload(
+    val txBase64: String,
+    val blockhash: String,
+    val cluster: String,
+)
+
 data class SealRecord(
     val timestampIso: String,
     val wallet: String,
@@ -96,4 +150,5 @@ data class SealRecord(
     val solPriceUsd: Double,
     val prunedCount: Int,
     val signatureBase58: String,
+    val kind: String = "MWA Memo Tx",
 )
