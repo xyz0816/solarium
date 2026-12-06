@@ -2,8 +2,13 @@ package com.solarium.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -11,7 +16,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,16 +44,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -85,8 +86,6 @@ import com.solarium.ui.theme.SoftPaper
 import com.solarium.ui.theme.VellumBg
 import com.solarium.ui.theme.VellumMist
 import com.solarium.ui.theme.VellumWarm
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,10 +124,10 @@ fun SolariumAppScreen(
         state.ecosystem.weeds.filter { it.mint !in state.prunedMints }
     }
     val resolvedEcoState = remember(state.ecosystem.ecosystemState, activeWeeds.size) {
-        if (activeWeeds.isEmpty() && state.ecosystem.ecosystemState == "Needs Pruning") {
-            "Serene Balance"
-        } else {
-            state.ecosystem.ecosystemState
+        when {
+            activeWeeds.isNotEmpty() -> "${activeWeeds.size} Weeds Detected"
+            state.ecosystem.ecosystemState == "Needs Pruning" -> "Serene Balance"
+            else -> state.ecosystem.ecosystemState
         }
     }
     val resolvedClarity = remember(activeWeeds.size) {
@@ -144,89 +143,93 @@ fun SolariumAppScreen(
     }
     val bgColor by animateColorAsState(bgTarget, tween(550), label = "ambient_bg")
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(bgColor),
     ) {
-        // 1. Minimalist Architectural Masthead with explicit statusBarsPadding (fixes top clock clipping!)
-        SolariumHeader(
-            connectedAddress = state.connectedAddress,
-            isWalletBusy = state.isWalletBusy,
-            seekerGenesis = state.ecosystem.seekerGenesisHolder,
-            onConnect = onConnect,
-            onDisconnect = onDisconnect,
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Pure Minimalist Masthead (Zero developer subtitles!)
+            SolariumHeader(
+                connectedAddress = state.connectedAddress,
+                isWalletBusy = state.isWalletBusy,
+                solPriceUsd = state.pulse.solPriceUsd.takeIf { it > 0 } ?: state.ecosystem.solPriceUsd,
+                isLoading = state.isLoadingData,
+                seekerGenesis = state.ecosystem.seekerGenesisHolder,
+                onConnect = onConnect,
+                onDisconnect = onDisconnect,
+                onRefresh = onRefresh,
+            )
 
-        // 2. Scrollable Primary Content
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            when (state.activeTab) {
-                InstrumentTab.SANCTUARY -> SanctuaryContent(
-                    state = state,
-                    activeWeeds = activeWeeds,
-                    resolvedEcoState = resolvedEcoState,
-                    resolvedClarity = resolvedClarity,
-                    onSelectSource = onSelectSource,
-                    onCustomWalletChange = onCustomWalletChange,
-                    onInspectCustomWallet = onInspectCustomWallet,
-                    onPlantTap = onPlantTap,
-                    onWeedTap = onWeedTap,
-                    onEmptyDomeTap = onEmptyDomeTap,
-                    onDomeDrag = onDomeDrag,
-                    onPruneWeed = onPruneWeed,
-                    onPruneAllWeeds = onPruneAllWeeds,
-                    onRestoreWeeds = onRestoreWeeds,
-                    onSealHoldStep = onSealHoldStep,
-                    onSealCommit = onSealCommit,
-                    onRefresh = onRefresh,
-                )
+            // 2. Scrollable Primary Content
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                when (state.activeTab) {
+                    InstrumentTab.SANCTUARY -> SanctuaryContent(
+                        state = state,
+                        activeWeeds = activeWeeds,
+                        resolvedEcoState = resolvedEcoState,
+                        resolvedClarity = resolvedClarity,
+                        onSelectSource = onSelectSource,
+                        onCustomWalletChange = onCustomWalletChange,
+                        onInspectCustomWallet = onInspectCustomWallet,
+                        onPlantTap = onPlantTap,
+                        onWeedTap = onWeedTap,
+                        onEmptyDomeTap = onEmptyDomeTap,
+                        onDomeDrag = onDomeDrag,
+                        onPruneAllWeeds = onPruneAllWeeds,
+                        onRestoreWeeds = onRestoreWeeds,
+                        onConnect = onConnect,
+                        onSealCommit = onSealCommit,
+                    )
 
-                InstrumentTab.EXPLORE -> ExploreContent(
-                    state = state,
-                    onSearchQueryChange = onSearchQueryChange,
-                    onOpenSpecimen = onPlantTap,
-                    onTogglePlant = onTogglePlantMint,
-                )
+                    InstrumentTab.EXPLORE -> ExploreContent(
+                        state = state,
+                        onSearchQueryChange = onSearchQueryChange,
+                        onOpenSpecimen = onPlantTap,
+                        onTogglePlant = onTogglePlantMint,
+                    )
 
-                InstrumentTab.CHRONO -> ChronoContent(
-                    state = state,
-                    onCoinSelect = onChronoCoinSelect,
-                    onScrub = onChronoScrub,
-                    onToggleGyroCrown = onToggleGyroCrown,
-                    onEmptyDomeTap = onEmptyDomeTap,
-                    onDomeDrag = onDomeDrag,
-                )
+                    InstrumentTab.CHRONO -> ChronoContent(
+                        state = state,
+                        onCoinSelect = onChronoCoinSelect,
+                        onScrub = onChronoScrub,
+                        onToggleGyroCrown = onToggleGyroCrown,
+                        onEmptyDomeTap = onEmptyDomeTap,
+                        onDomeDrag = onDomeDrag,
+                    )
 
-                InstrumentTab.FIELD_NOTES -> FieldNotesContent(
-                    state = state,
-                    activeWeedsCount = activeWeeds.size,
-                    onTestHaptic = onTestHaptic,
-                    onTestNotification = onTestNotification,
-                    onToggleSound = onToggleSound,
-                    onSyncWidget = onSyncWidget,
-                    onConnect = onConnect,
-                    onDisconnect = onDisconnect,
-                )
+                    InstrumentTab.FIELD_NOTES -> FieldNotesContent(
+                        state = state,
+                        onTestHaptic = onTestHaptic,
+                        onTestNotification = onTestNotification,
+                        onToggleSound = onToggleSound,
+                        onSyncWidget = onSyncWidget,
+                        onConnect = onConnect,
+                        onDisconnect = onDisconnect,
+                    )
+                }
+
+                CoingeckoAttributionFooter()
+                // Generous clearance for the floating capsule dock
+                Spacer(modifier = Modifier.height(92.dp))
             }
-
-            CoingeckoAttributionFooter()
-            Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // 3. Precision 4-Tab Bottom Bar with explicit navigationBarsPadding
-        InstrumentBottomBar(
+        // 3. Floating Frosted Capsule Bottom Dock
+        FloatingCapsuleDock(
             activeTab = state.activeTab,
             onSelectTab = onSelectTab,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 
-    // 4. Interactive Botanical Specimen Detail Modal Bottom Sheet
+    // 4. Elevated Specimen Detail Modal Bottom Sheet
     if (state.selectedSpecimenMint != null) {
         ModalBottomSheet(
             onDismissRequest = onCloseSpecimen,
@@ -249,48 +252,55 @@ fun SolariumAppScreen(
 private fun SolariumHeader(
     connectedAddress: String?,
     isWalletBusy: Boolean,
+    solPriceUsd: Double,
+    isLoading: Boolean,
     seekerGenesis: Boolean,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 22.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "SOLARIUM",
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
-                    letterSpacing = 3.2.sp,
-                    color = BotanicalInk,
-                )
-                if (seekerGenesis) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MineralBrass.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "SGT",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MineralBrass,
-                        )
-                    }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.clickable { onRefresh() },
+        ) {
+            Text(
+                text = "SOLARIUM",
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp,
+                letterSpacing = 3.5.sp,
+                color = BotanicalInk,
+            )
+            if (seekerGenesis) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MineralBrass.copy(alpha = 0.16f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "SGT",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MineralBrass,
+                    )
                 }
             }
             Text(
-                text = "SOLANA SEEKER INSTRUMENT · v2",
-                style = MaterialTheme.typography.labelSmall,
+                text = if (isLoading && solPriceUsd <= 0) "…" else String.format("SOL $%.2f", solPriceUsd),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = ForestEmerald,
             )
         }
 
@@ -302,13 +312,13 @@ private fun SolariumHeader(
             border = BorderStroke(1.dp, if (connectedAddress == null) BotanicalInk else HairlineSage),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
+                        .size(6.5.dp)
                         .clip(CircleShape)
                         .background(if (connectedAddress != null) ForestEmerald else Color(0xFF9EE3C0)),
                 )
@@ -316,7 +326,7 @@ private fun SolariumHeader(
                     text = when {
                         isWalletBusy -> "Linking…"
                         connectedAddress != null -> "${connectedAddress.take(4)}…${connectedAddress.takeLast(4)}"
-                        else -> "Connect Seeker"
+                        else -> "Connect"
                     },
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
@@ -341,26 +351,20 @@ private fun SanctuaryContent(
     onWeedTap: (String) -> Unit,
     onEmptyDomeTap: () -> Unit,
     onDomeDrag: (Float, Float) -> Unit,
-    onPruneWeed: (String) -> Unit,
     onPruneAllWeeds: () -> Unit,
     onRestoreWeeds: () -> Unit,
-    onSealHoldStep: (Float) -> Unit,
+    onConnect: () -> Unit,
     onSealCommit: () -> Unit,
-    onRefresh: () -> Unit,
 ) {
     val eco = state.ecosystem
 
-    // Source Switcher (Showcase $1.5M | My Garden | Inspect Any Address)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // Centered Compact Source Switcher
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .background(GalleryWhite)
-                .border(1.dp, HairlineSage, RoundedCornerShape(999.dp))
+                .background(GalleryWhite.copy(alpha = 0.85f))
+                .border(1.dp, HairlineSage.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -368,35 +372,28 @@ private fun SanctuaryContent(
                 MiniSegment(src.label, state.sanctuarySource == src) { onSelectSource(src) }
             }
         }
-
-        Text(
-            text = if (state.isLoadingData) "SYNCING…" else "SOL $${String.format("%.2f", state.pulse.solPriceUsd.takeIf { it > 0 } ?: eco.solPriceUsd)}",
-            style = MaterialTheme.typography.labelMedium,
-            color = ForestEmerald,
-            modifier = Modifier.clickable { onRefresh() },
-        )
     }
 
-    // Inline Custom Solana Wallet Inspector when "Inspect" source is selected
+    // Inline Address Bar (only when Inspect is active)
     if (state.sanctuarySource == SanctuarySource.CUSTOM) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(999.dp),
             color = GalleryWhite,
             border = BorderStroke(1.dp, HairlineSage),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     if (state.customWalletInput.isEmpty()) {
                         Text(
-                            text = "Paste any Solana wallet address…",
+                            text = "Paste Solana wallet address…",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = SageInk.copy(alpha = 0.65f),
-                            fontSize = 12.sp,
+                            color = SageInk.copy(alpha = 0.6f),
+                            fontSize = 13.sp,
                         )
                     }
                     BasicTextField(
@@ -425,7 +422,7 @@ private fun SanctuaryContent(
         }
     }
 
-    // Centerpiece: Interactive Living Glass Botanical Terrarium
+    // Centerpiece: Living Glass Botanical Terrarium
     TerrariumInstrumentCanvas(
         flora = eco.flora,
         activeWeeds = activeWeeds,
@@ -444,10 +441,10 @@ private fun SanctuaryContent(
         onWeedTap = onWeedTap,
         onEmptyDomeTap = onEmptyDomeTap,
         onDomeDrag = onDomeDrag,
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = Modifier.padding(horizontal = 2.dp),
     )
 
-    // Editorial Readout below Glass Dome
+    // Poetic Minimalist Readout (Zero instructional text!)
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -459,196 +456,120 @@ private fun SanctuaryContent(
             color = if (activeWeeds.isNotEmpty()) CoralWeed else ForestEmerald,
         )
         Text(
-            text = if (eco.totalUsd > 0) formatCompactUsd(eco.totalUsd) else "${eco.flora.size} Planted Specimens",
-            style = MaterialTheme.typography.displaySmall,
+            text = if (eco.totalUsd > 0) formatCompactUsd(eco.totalUsd) else "${eco.flora.size} Specimens",
+            fontFamily = FontFamily.Serif,
+            fontSize = 38.sp,
+            lineHeight = 42.sp,
+            letterSpacing = (-1.0).sp,
+            color = BotanicalInk,
         )
         Text(
-            text = "LIQ ${formatCompactUsd(eco.totalLiquidityUsd)} · ${eco.buyPressurePct}% BUY FLOW · TAP PLANTS OR WEEDS",
+            text = "${formatCompactUsd(eco.totalLiquidityUsd)} Liquidity  ·  ${eco.buyPressurePct}% Buy Flow",
             style = MaterialTheme.typography.labelSmall,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
+            color = SageInk,
         )
     }
 
-    // IMMEDIATE In-View Weed Pruning Action Bar right below the dome (see tendrils disappear live!)
-    if (activeWeeds.isNotEmpty()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    // Weightless Auto-Fading Floating Toast Pill
+    val toastMsg = state.statusBanner ?: state.lastPulseNotice
+    AnimatedVisibility(
+        visible = toastMsg != null,
+        enter = fadeIn(tween(240)) + expandVertically(),
+        exit = fadeOut(tween(320)) + shrinkVertically(),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Surface(
-                onClick = { onPruneWeed(activeWeeds.first().mint) },
-                shape = RoundedCornerShape(12.dp),
-                color = CoralSoftBg,
-                border = BorderStroke(1.dp, CoralWeed.copy(alpha = 0.38f)),
-                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(999.dp),
+                color = EmeraldSoftBg,
+                border = BorderStroke(1.dp, ForestEmerald.copy(alpha = 0.25f)),
             ) {
-                Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "Snip 1 Weed (${activeWeeds.first().symbol})",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CoralWeed,
-                    )
-                }
-            }
-            Surface(
-                onClick = onPruneAllWeeds,
-                shape = RoundedCornerShape(12.dp),
-                color = CoralWeed,
-                modifier = Modifier.weight(1f),
-            ) {
-                Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "Prune All ${activeWeeds.size} Weeds",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GalleryWhite,
-                    )
-                }
+                Text(
+                    text = toastMsg.orEmpty(),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = BotanicalInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
         }
     }
 
-    // Tactile Feedback Banner (Pulse, Prune, or MWA Memo Tx Signature Receipt)
-    (state.statusBanner ?: state.lastPulseNotice)?.let { banner ->
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = EmeraldSoftBg,
-            border = BorderStroke(1.dp, ForestEmerald.copy(alpha = 0.25f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+    // ONE Unified Primary Action Pill (Zero duplicate Connect buttons, zero redundant Weed cards!)
+    val primaryBg = when {
+        activeWeeds.isNotEmpty() -> CoralWeed
+        state.connectedAddress != null -> ForestEmerald
+        else -> BotanicalInk
+    }
+    val primaryLabel = when {
+        state.isWalletBusy -> "Awaiting Seeker Wallet…"
+        activeWeeds.isNotEmpty() -> "Sweep ${activeWeeds.size} Spam Weeds"
+        state.connectedAddress == null -> "Connect Seeker Wallet"
+        else -> "Seal Snapshot on Solana"
+    }
+    Surface(
+        onClick = {
+            when {
+                state.isWalletBusy -> Unit
+                activeWeeds.isNotEmpty() -> onPruneAllWeeds()
+                state.connectedAddress == null -> onConnect()
+                else -> onSealCommit()
+            }
+        },
+        shape = RoundedCornerShape(999.dp),
+        color = primaryBg,
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
             Text(
-                text = banner,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = BotanicalInk,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                text = primaryLabel,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                letterSpacing = 0.2.sp,
+                color = GalleryWhite,
             )
         }
     }
 
-    // Press-and-Hold Ceramic Seal Ritual (Real Mobile Wallet Adapter signTransactions Memo Tx!)
-    HoldToSealCeramicBar(
-        isConnected = state.connectedAddress != null,
-        isBusy = state.isWalletBusy,
-        onStep = onSealHoldStep,
-        onCommitted = onSealCommit,
-    )
-
-    // Spam Weeds Detail Card (with Restore option after pruning)
-    if (eco.weeds.isNotEmpty()) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = GalleryWhite,
-            border = BorderStroke(1.dp, if (activeWeeds.isNotEmpty()) CoralWeed.copy(alpha = 0.35f) else HairlineSage),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (activeWeeds.isNotEmpty()) "Spam Weeds (${activeWeeds.size} Active)" else "Glass Dome Pruned Clean",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (activeWeeds.isNotEmpty()) CoralWeed else ForestEmerald,
-                        )
-                        Text(
-                            text = if (activeWeeds.isNotEmpty()) {
-                                "Spoofed/zero-liquidity airdrops caught via Coingecko Analyst API"
-                            } else {
-                                "All ${eco.weeds.size} phishing airdrops pruned · water clarity 100%"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    if (activeWeeds.size < eco.weeds.size) {
-                        Text(
-                            text = "RESTORE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SageInk,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onRestoreWeeds() }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
-                activeWeeds.take(4).forEach { weed ->
-                    HorizontalDivider(color = HairlineSage.copy(alpha = 0.6f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${weed.symbol}  ·  Liq $${String.format("%.4f", weed.liquidityUsd)}",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = BotanicalInk,
-                            )
-                            Text(
-                                text = weed.reason,
-                                fontSize = 11.sp,
-                                color = SageInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            onClick = { onPruneWeed(weed.mint) },
-                            shape = RoundedCornerShape(999.dp),
-                            color = CoralSoftBg,
-                            border = BorderStroke(1.dp, CoralWeed.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = "Prune",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CoralWeed,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Verified Botanical Flora Specimen Ledger (Tap any row -> SpecimenDetailSheet!)
+    // Clean Minimalist Specimens Card (Soft 24.dp surface, zero instructional copy!)
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
+        border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "Living Specimens (${eco.flora.size})", style = MaterialTheme.typography.titleMedium)
-                Text(text = "TAP TO INSPECT", style = MaterialTheme.typography.labelSmall, color = ForestEmerald)
+                Text(text = "Specimens", style = MaterialTheme.typography.titleMedium)
+                if (eco.weeds.isNotEmpty() && activeWeeds.size < eco.weeds.size) {
+                    Text(
+                        text = "Undo prune",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SageInk,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onRestoreWeeds() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
             if (eco.flora.isEmpty()) {
                 Text(
-                    text = "Open Explore to search Coingecko's 51M+ Solana tokens and plant specimens into your garden.",
+                    text = "Plant specimens from Explore.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             } else {
                 eco.flora.forEachIndexed { idx, spec ->
-                    if (idx > 0) HorizontalDivider(color = HairlineSage.copy(alpha = 0.55f))
+                    if (idx > 0) HorizontalDivider(color = HairlineSage.copy(alpha = 0.45f))
                     FloraLedgerRow(spec) { onPlantTap(spec.mint) }
                 }
             }
@@ -668,12 +589,12 @@ private fun FloraLedgerRow(spec: FloraSpecimen, onClick: () -> Unit) {
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.weight(1f),
         ) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(9.dp)
                     .clip(CircleShape)
                     .background(
                         when (spec.category) {
@@ -685,32 +606,37 @@ private fun FloraLedgerRow(spec: FloraSpecimen, onClick: () -> Unit) {
             )
             Column {
                 Text(
-                    text = "${spec.symbol} · ${spec.name}",
+                    text = spec.symbol,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     color = BotanicalInk,
+                )
+                Text(
+                    text = spec.name,
+                    fontSize = 12.sp,
+                    color = SageInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = (if (spec.planted) "PLANTED · " else "") + "Pool ${formatCompactUsd(spec.liquidityUsd)}",
-                    style = MaterialTheme.typography.labelSmall,
-                )
             }
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = if (spec.usdValue > 0) formatCompactUsd(spec.usdValue) else String.format("$%.4f", spec.priceUsd),
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                color = BotanicalInk,
-            )
-            Text(
-                text = if (spec.usdValue > 0) String.format("$%.2f", spec.priceUsd) else "Inspect ↗",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (spec.usdValue > 0) SageInk else ForestEmerald,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = if (spec.usdValue > 0) formatCompactUsd(spec.usdValue) else formatCompactUsd(spec.priceUsd),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = BotanicalInk,
+                )
+                if (spec.usdValue > 0) {
+                    Text(
+                        text = formatCompactUsd(spec.priceUsd),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            Text(text = "›", fontSize = 18.sp, color = SageInk.copy(alpha = 0.55f))
         }
     }
 }
@@ -722,24 +648,24 @@ private fun ExploreContent(
     onOpenSpecimen: (String) -> Unit,
     onTogglePlant: (String, String) -> Unit,
 ) {
-    // Live Coingecko 51M+ Solana Token Search Bar
+    // Sleek Capsule Search Bar
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(999.dp),
         color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
+        border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(modifier = Modifier.weight(1f)) {
                 if (state.searchQuery.isEmpty()) {
                     Text(
-                        text = "Search 51M+ Solana tokens, xStocks, or mint…",
+                        text = "Search Solana tokens or xStocks…",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SageInk.copy(alpha = 0.65f),
+                        color = SageInk.copy(alpha = 0.6f),
                     )
                 }
                 BasicTextField(
@@ -754,8 +680,8 @@ private fun ExploreContent(
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ForestEmerald)
             } else if (state.searchQuery.isNotEmpty()) {
                 Text(
-                    text = "CLEAR",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "×",
+                    fontSize = 18.sp,
                     color = SageInk,
                     modifier = Modifier.clickable { onSearchQueryChange("") },
                 )
@@ -765,8 +691,7 @@ private fun ExploreContent(
 
     if (state.searchQuery.isNotEmpty()) {
         DiscoverCardSection(
-            title = "Search Results (${state.searchResults.size})",
-            subtitle = "Live Coingecko Solana pool search · Tap to inspect or plant",
+            title = "Results",
             items = state.searchResults,
             plantedMints = state.plantedMints,
             onOpen = onOpenSpecimen,
@@ -774,16 +699,14 @@ private fun ExploreContent(
         )
     } else {
         DiscoverCardSection(
-            title = "Tokenized Stocks & Core Nursery",
-            subtitle = "Regulated Solana xStocks (NVDAx, TSLAx, GOOGLx) & blue-chips",
+            title = "Tokenized Stocks & Core",
             items = state.discover.featured,
             plantedMints = state.plantedMints,
             onOpen = onOpenSpecimen,
             onTogglePlant = onTogglePlant,
         )
         DiscoverCardSection(
-            title = "Trending on Solana Now",
-            subtitle = "Live Coingecko on-chain trending pools",
+            title = "Trending Now",
             items = state.discover.trending,
             plantedMints = state.plantedMints,
             onOpen = onOpenSpecimen,
@@ -795,28 +718,24 @@ private fun ExploreContent(
 @Composable
 private fun DiscoverCardSection(
     title: String,
-    subtitle: String,
     items: List<DiscoverItem>,
     plantedMints: Set<String>,
     onOpen: (String) -> Unit,
     onTogglePlant: (String, String) -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
+        border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column {
-                Text(text = title, style = MaterialTheme.typography.titleMedium)
-                Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp)
-            }
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
             if (items.isEmpty()) {
-                Text(text = "Loading live Coingecko specimens…", style = MaterialTheme.typography.bodyMedium)
+                Text(text = "Loading…", style = MaterialTheme.typography.bodyMedium)
             } else {
                 items.forEachIndexed { idx, item ->
-                    if (idx > 0) HorizontalDivider(color = HairlineSage.copy(alpha = 0.55f))
+                    if (idx > 0) HorizontalDivider(color = HairlineSage.copy(alpha = 0.45f))
                     val isPlanted = item.mint in plantedMints
                     Row(
                         modifier = Modifier
@@ -828,22 +747,14 @@ private fun DiscoverCardSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = item.symbol,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = BotanicalInk,
-                                )
-                                Text(
-                                    text = item.category.uppercase(),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 9.sp,
-                                    color = if (item.category.contains("RWA")) MineralBrass else SageInk,
-                                )
+                                Text(text = item.symbol, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = BotanicalInk)
+                                if (item.category.contains("RWA")) {
+                                    Text(text = "RWA", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = MineralBrass)
+                                }
                             }
                             Text(
-                                text = "${item.name} · Liq ${formatCompactUsd(item.liquidityUsd)}",
-                                fontSize = 11.sp,
+                                text = item.name,
+                                fontSize = 12.sp,
                                 color = SageInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -873,12 +784,12 @@ private fun DiscoverCardSection(
                             border = BorderStroke(1.dp, if (isPlanted) ForestEmerald else HairlineSage),
                         ) {
                             Text(
-                                text = if (isPlanted) "✓ Planted" else "+ Plant",
+                                text = if (isPlanted) "✓" else "+",
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isPlanted) ForestEmerald else BotanicalInk,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             )
                         }
                     }
@@ -907,21 +818,13 @@ private fun SpecimenDetailSheetContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (isLoading || detail == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(color = ForestEmerald, strokeWidth = 2.5.dp)
-                    Text(text = "Querying Coingecko API, Solana RPC & Jupiter…", style = MaterialTheme.typography.bodyMedium)
-                }
+            Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = ForestEmerald, strokeWidth = 2.5.dp)
             }
             return
         }
 
-        // Header
+        // Crisp Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -929,18 +832,18 @@ private fun SpecimenDetailSheetContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = detail.plainVerdict.uppercase(), style = MaterialTheme.typography.labelSmall, color = ForestEmerald)
-                Text(text = "${detail.symbol} · ${detail.name}", style = MaterialTheme.typography.headlineMedium, fontStyle = FontStyle.Normal)
-                Text(text = "${detail.mint.take(8)}…${detail.mint.takeLast(6)}", style = MaterialTheme.typography.labelSmall)
+                Text(text = detail.symbol, style = MaterialTheme.typography.headlineMedium, fontStyle = FontStyle.Normal)
+                Text(text = detail.name, style = MaterialTheme.typography.bodyMedium, fontSize = 13.sp)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = formatCompactUsd(detail.priceUsd),
                     fontFamily = FontFamily.Serif,
-                    fontSize = 26.sp,
+                    fontSize = 28.sp,
                     color = BotanicalInk,
                 )
                 Text(
-                    text = String.format("%+.2f%% (24h)", detail.change24h),
+                    text = String.format("%+.2f%%", detail.change24h),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = if (detail.change24h >= 0) ForestEmerald else CoralWeed,
@@ -948,103 +851,110 @@ private fun SpecimenDetailSheetContent(
             }
         }
 
-        // 7-Day Coingecko OHLCV Sparkline
+        // 7-Day Coingecko OHLCV Sparkline with Luminous Emerald Gradient Fill
         if (detail.sparkline7d.size >= 4) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = GalleryWhite,
-                border = BorderStroke(1.dp, HairlineSage),
+                border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp),
+                    .height(112.dp),
             ) {
                 Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
                     val pts = detail.sparkline7d
                     val minP = pts.min()
                     val maxP = pts.max()
                     val span = (maxP - minP).coerceAtLeast(0.000001)
-                    val path = Path()
+                    val linePath = Path()
+                    val fillPath = Path()
                     pts.forEachIndexed { i, v ->
                         val x = (i.toFloat() / (pts.size - 1)) * size.width
                         val y = size.height - ((v - minP) / span).toFloat() * size.height
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        if (i == 0) {
+                            linePath.moveTo(x, y)
+                            fillPath.moveTo(x, size.height)
+                            fillPath.lineTo(x, y)
+                        } else {
+                            linePath.lineTo(x, y)
+                            fillPath.lineTo(x, y)
+                        }
                     }
-                    drawPath(path, color = ForestEmerald, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                    fillPath.lineTo(size.width, size.height)
+                    fillPath.close()
+                    drawPath(
+                        fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(ForestEmerald.copy(alpha = 0.18f), Color.Transparent),
+                        ),
+                    )
+                    drawPath(linePath, color = ForestEmerald, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
                 }
             }
         }
 
-        // 6 Plain-English Vitals
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = GalleryWhite,
-            border = BorderStroke(1.dp, HairlineSage),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = "Botanical Safety & Market Vitals", style = MaterialTheme.typography.titleMedium)
-                TelemetryRow("Coingecko GT Score", if (detail.gtScore > 0) "${detail.gtScore} / 100" else "New / Unrated")
-                TelemetryRow(
-                    "Solana Mint Authority",
-                    when {
-                        detail.isRegulatedRwa -> "Regulated Issuer"
-                        detail.mintRevoked == true -> "Revoked (Fixed Supply)"
-                        detail.mintRevoked == false -> "Active (Mintable)"
-                        else -> "Verified On-Chain"
-                    }
-                )
-                TelemetryRow(
-                    "Solana Freeze Authority",
-                    when {
-                        detail.isRegulatedRwa -> "Regulated Custody"
-                        detail.freezeRevoked == true -> "Revoked (Safe)"
-                        detail.freezeRevoked == false -> "Active"
-                        else -> "Verified On-Chain"
-                    }
-                )
-                TelemetryRow("Pool Liquidity Depth", formatCompactUsd(detail.liquidityUsd))
-                TelemetryRow("Top-10 Holder Spread", if (detail.top10HolderPct > 0) "${detail.top10HolderPct}% (${detail.holderCount} holders)" else "Indexed")
-                TelemetryRow("Live DEX Order Flow", "${detail.buyPressurePct}% Buy / ${100 - detail.buyPressurePct}% Sell")
+        // Clean 2x2 Architectural Vitals Grid
+        val authValue = when {
+            detail.isRegulatedRwa -> "Regulated"
+            detail.mintRevoked == true && detail.freezeRevoked == true -> "Both Revoked"
+            detail.mintRevoked == false -> "Mint Active"
+            else -> "Verified"
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VitalTile("GT SCORE", if (detail.gtScore > 0) "${detail.gtScore} / 100" else "Indexed", Modifier.weight(1f))
+                VitalTile("POOL DEPTH", formatCompactUsd(detail.liquidityUsd), Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VitalTile("AUTHORITIES", authValue, Modifier.weight(1f))
+                VitalTile("BUY FLOW", "${detail.buyPressurePct}% Buy", Modifier.weight(1f))
             }
         }
 
-        // Live $100 Jupiter Quote Card
+        // Compact Live $100 Jupiter Quote Pill
         if (detail.quote100UsdOut > 0) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = EmeraldSoftBg,
                 border = BorderStroke(1.dp, ForestEmerald.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(text = "LIVE JUPITER $100 USDC QUOTE", style = MaterialTheme.typography.labelSmall, color = ForestEmerald)
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(text = "JUPITER QUOTE", style = MaterialTheme.typography.labelSmall, color = ForestEmerald)
+                        Text(
+                            text = "$100 ≈ ${detail.quote100UsdOut} ${detail.symbol}",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = BotanicalInk,
+                        )
+                    }
                     Text(
-                        text = "≈ ${detail.quote100UsdOut} ${detail.symbol}",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = BotanicalInk,
-                    )
-                    Text(
-                        text = "Route: ${detail.quoteRoute.ifBlank { "Jupiter Aggregator" }} · Impact ${detail.quotePriceImpactPct}%",
+                        text = "${detail.quotePriceImpactPct}% impact",
                         style = MaterialTheme.typography.labelSmall,
+                        color = SageInk,
                     )
                 }
             }
         }
 
-        // Action Row
+        // Sleek Action Row
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
                 onClick = { onTogglePlant(detail) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
                 color = if (isPlanted) EmeraldSoftBg else GalleryWhite,
                 border = BorderStroke(1.dp, if (isPlanted) ForestEmerald else HairlineSage),
                 modifier = Modifier.weight(1f),
             ) {
                 Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (isPlanted) "✓ In My Garden" else "+ Plant in Garden",
+                        text = if (isPlanted) "✓ Planted" else "+ Garden",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -1054,14 +964,14 @@ private fun SpecimenDetailSheetContent(
             }
             Surface(
                 onClick = { onSetAlert(detail) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
                 color = GalleryWhite,
                 border = BorderStroke(1.dp, HairlineSage),
                 modifier = Modifier.weight(1f),
             ) {
                 Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "Set Alert",
+                        text = "Alert",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -1074,13 +984,11 @@ private fun SpecimenDetailSheetContent(
         Surface(
             onClick = {
                 runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://jup.ag/swap/USDC-${detail.mint}"))
-                    )
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://jup.ag/swap/USDC-${detail.mint}")))
                 }
                 onClose()
             },
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(999.dp),
             color = BotanicalInk,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -1093,95 +1001,28 @@ private fun SpecimenDetailSheetContent(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun HoldToSealCeramicBar(
-    isConnected: Boolean,
-    isBusy: Boolean,
-    onStep: (Float) -> Unit,
-    onCommitted: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var progress by remember { mutableFloatStateOf(0f) }
-    var holding by remember { mutableStateOf(false) }
-
+private fun VitalTile(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = BotanicalInk,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(54.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .pointerInput(isConnected, isBusy) {
-                detectTapGestures(
-                    onTap = {
-                        if (!isBusy) {
-                            onStep(1f)
-                            onCommitted()
-                        }
-                    },
-                    onPress = {
-                        if (isBusy) return@detectTapGestures
-                        holding = true
-                        val job = scope.launch {
-                            for (step in 1..10) {
-                                delay(90L)
-                                if (!holding) return@launch
-                                progress = step / 10f
-                                onStep(progress)
-                            }
-                            if (holding) {
-                                holding = false
-                                progress = 0f
-                                onCommitted()
-                            }
-                        }
-                        tryAwaitRelease()
-                        holding = false
-                        job.cancel()
-                        progress = 0f
-                    },
-                )
-            },
+        color = GalleryWhite,
+        border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.55f)),
+        modifier = modifier,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (progress > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxSize()
-                        .background(ForestEmerald),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = when {
-                        isBusy -> "Awaiting Seeker Wallet…"
-                        holding -> "Keep Holding to Seal…"
-                        isConnected -> "Seal On-Chain Memo Tx (MWA)"
-                        else -> "Connect Seeker Wallet to Seal"
-                    },
-                    color = GalleryWhite,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                )
-                Text(
-                    text = if (isConnected) "SIGN TX" else "CONNECT",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.2.sp,
-                    color = Color(0xFF9EE3C0),
-                )
-            }
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = SageInk)
+            Text(
+                text = value,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = BotanicalInk,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -1198,12 +1039,17 @@ private fun ChronoContent(
     val pt = state.chrono.points.getOrNull(state.chronoIndex)
     val coins = listOf(
         "solana" to "SOL",
-        "bitcoin" to "BTC (2013+)",
+        "bitcoin" to "BTC",
         "jupiter-exchange-solana" to "JUP",
         "pax-gold" to "GOLD",
     )
 
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Compact Top Row: Coins + Gyro Toggle (Zero clutter!)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         coins.forEach { (id, label) ->
             val selected = state.chronoCoinId == id
             Surface(
@@ -1225,9 +1071,24 @@ private fun ChronoContent(
                 }
             }
         }
+        Surface(
+            onClick = onToggleGyroCrown,
+            shape = RoundedCornerShape(999.dp),
+            color = if (state.gyroCrownEnabled) EmeraldSoftBg else GalleryWhite,
+            border = BorderStroke(1.dp, if (state.gyroCrownEnabled) ForestEmerald else HairlineSage),
+        ) {
+            Text(
+                text = "Gyro",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (state.gyroCrownEnabled) ForestEmerald else MineralBrass,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
     }
 
-    // Glass Instrument morphing live across 13 years of real Coingecko history!
+    // Hero Time-Lapse Terrarium
     TerrariumInstrumentCanvas(
         flora = state.ecosystem.flora,
         activeWeeds = emptyList(),
@@ -1246,7 +1107,7 @@ private fun ChronoContent(
         onWeedTap = {},
         onEmptyDomeTap = onEmptyDomeTap,
         onDomeDrag = onDomeDrag,
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = Modifier.padding(horizontal = 2.dp),
     )
 
     Column(
@@ -1260,48 +1121,39 @@ private fun ChronoContent(
             color = MineralBrass,
         )
         Text(
-            text = if (pt != null) formatCompactUsd(pt.priceUsd) else "Loading…",
-            style = MaterialTheme.typography.displaySmall,
+            text = if (pt != null) formatCompactUsd(pt.priceUsd) else "…",
+            fontFamily = FontFamily.Serif,
+            fontSize = 38.sp,
+            color = BotanicalInk,
         )
         Text(
-            text = "${pt?.mood ?: "Historical Era"}  ·  Range ${formatCompactUsd(state.chrono.minPriceUsd)} – ${formatCompactUsd(state.chrono.maxPriceUsd)}",
+            text = pt?.mood ?: "Historical Era",
             style = MaterialTheme.typography.bodyMedium,
             fontStyle = FontStyle.Italic,
         )
     }
 
-    // Unified single-gesture 37-tick Engraved Brass Watch-Crown Ruler (56.dp hit area, zero contention!)
+    // Pure Horological 37-Tick Engraved Brass Crown Scale (ZERO instructional manual text!)
     val maxIdx = (state.chrono.points.size - 1).coerceAtLeast(1)
     val frac = (state.chronoIndex.toFloat() / maxIdx.toFloat()).coerceIn(0f, 1f)
     val currentOnScrub by rememberUpdatedState(onScrub)
     val currentMaxIdx by rememberUpdatedState(maxIdx)
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
+        border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(text = state.chrono.startYear, style = MaterialTheme.typography.labelMedium)
-                Text(
-                    text = if (state.gyroCrownEnabled) "GYRO CROWN: ON" else "GYRO CROWN: OFF",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state.gyroCrownEnabled) ForestEmerald else MineralBrass,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (state.gyroCrownEnabled) EmeraldSoftBg else SoftPaper)
-                        .clickable { onToggleGyroCrown() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                Text(text = state.chrono.endYear, style = MaterialTheme.typography.labelMedium)
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(text = state.chrono.startYear, style = MaterialTheme.typography.labelSmall)
+                Text(text = state.chrono.endYear, style = MaterialTheme.typography.labelSmall)
             }
-
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(54.dp)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -1326,12 +1178,12 @@ private fun ChronoContent(
                     for (t in 0..tickCount) {
                         val tx = padX + (t.toFloat() / tickCount.toFloat()) * usableW
                         val isMajor = t % 6 == 0
-                        val h = if (isMajor) 16f else 8f
+                        val h = if (isMajor) 15f else 7.5f
                         drawLine(
-                            color = if (isMajor) BotanicalInk.copy(alpha = 0.55f) else HairlineSage,
+                            color = if (isMajor) BotanicalInk.copy(alpha = 0.52f) else HairlineSage,
                             start = Offset(tx, midY - h),
                             end = Offset(tx, midY + h),
-                            strokeWidth = if (isMajor) 2.2f else 1.3f,
+                            strokeWidth = if (isMajor) 2.0f else 1.2f,
                             cap = StrokeCap.Round,
                         )
                     }
@@ -1340,19 +1192,14 @@ private fun ChronoContent(
                         color = BotanicalInk.copy(alpha = 0.85f),
                         start = Offset(padX, midY),
                         end = Offset(thumbX, midY),
-                        strokeWidth = 2.8f,
+                        strokeWidth = 2.6f,
                         cap = StrokeCap.Round,
                     )
                     drawCircle(color = MineralBrass.copy(alpha = 0.24f), radius = 18f, center = Offset(thumbX, midY))
-                    drawCircle(color = MineralBrass, radius = 9.5f, center = Offset(thumbX, midY))
-                    drawCircle(color = GalleryWhite, radius = 3.2f, center = Offset(thumbX, midY))
+                    drawCircle(color = MineralBrass, radius = 9.0f, center = Offset(thumbX, midY))
+                    drawCircle(color = GalleryWhite, radius = 3.0f, center = Offset(thumbX, midY))
                 }
             }
-            Text(
-                text = "Slide the brass crown (or enable Gyro Crown and tilt your phone) to watch & feel 13 years of Coingecko history.",
-                style = MaterialTheme.typography.bodyMedium,
-                fontSize = 12.sp,
-            )
         }
     }
 }
@@ -1360,7 +1207,6 @@ private fun ChronoContent(
 @Composable
 private fun FieldNotesContent(
     state: SolariumUiState,
-    activeWeedsCount: Int,
     onTestHaptic: (String) -> Unit,
     onTestNotification: () -> Unit,
     onToggleSound: () -> Unit,
@@ -1368,44 +1214,25 @@ private fun FieldNotesContent(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    // 1. Live Hardware Sensor Telemetry
+    // Card 1: Quiet Luxury Watch Caseback (Sensors, Haptics & Guardian Push Alert unified)
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
+        border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(text = "Phone Hardware & Sensors", style = MaterialTheme.typography.titleMedium)
-            TelemetryRow("Gravity Tilt X / Y", String.format("%+.2f  /  %+.2f", state.motion.tiltX, state.motion.tiltY))
-            TelemetryRow("Desk Face-Down Zen Shield", if (state.motion.isFaceDownZen) "ARMED (Face Down)" else "Ready · Flip face down")
-            TelemetryRow("Seeker Genesis Token (SGT)", if (state.ecosystem.seekerGenesisHolder) "Verified Holder" else "Not detected on wallet")
-            TelemetryRow("SKR Token Balance", String.format("%.2f SKR", state.ecosystem.skrBalance))
-            TelemetryRow("Acoustic Wood Chimes", if (state.soundEnabled) "ON (Tap to mute)" else "MUTED (Tap to enable)") {
-                onToggleSound()
-            }
-        }
-    }
-
-    // 2. Native Android Botanical Guardian Push Alerts
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "Botanical Guardian Alerts (${state.guardianRules.size})", style = MaterialTheme.typography.titleMedium)
+                Text(text = "Instrument & Sensors", style = MaterialTheme.typography.titleMedium)
                 Surface(
                     onClick = onTestNotification,
                     shape = RoundedCornerShape(999.dp),
                     color = EmeraldSoftBg,
-                    border = BorderStroke(1.dp, ForestEmerald.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, ForestEmerald.copy(alpha = 0.35f)),
                 ) {
                     Text(
                         text = "Test Alert",
@@ -1414,102 +1241,70 @@ private fun FieldNotesContent(
                         fontWeight = FontWeight.Bold,
                         color = ForestEmerald,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
             }
-            state.guardianRules.take(4).forEach { r ->
-                TelemetryRow(
-                    "${r.symbol} Target",
-                    "> ${formatCompactUsd(r.targetAboveUsd)} · Liq > ${formatCompactUsd(r.minLiquidityUsd)}",
-                )
-            }
-        }
-    }
 
-    // 3. Eyes-Free Tactile Haptic Palette
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(text = "Pocket Haptic Signatures", style = MaterialTheme.typography.titleMedium)
+            TelemetryRow("Gravity Tilt", String.format("%+.2f  /  %+.2f", state.motion.tiltX, state.motion.tiltY))
+            TelemetryRow("Zen Shield", if (state.motion.isFaceDownZen) "Armed" else "Standby")
+            TelemetryRow("Seeker Genesis (SGT)", if (state.ecosystem.seekerGenesisHolder) "Verified" else "Not detected")
+            TelemetryRow("Acoustic Chimes", if (state.soundEnabled) "On" else "Muted") { onToggleSound() }
+
+            HorizontalDivider(color = HairlineSage.copy(alpha = 0.45f))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HapticChip("Bloom", Modifier.weight(1f)) { onTestHaptic("rising_bloom") }
-                HapticChip("Calm Tide", Modifier.weight(1f)) { onTestHaptic("steady_tide") }
-                HapticChip("Alert Knock", Modifier.weight(1f)) { onTestHaptic("volatile_pulse") }
+                HapticChip("Tide", Modifier.weight(1f)) { onTestHaptic("steady_tide") }
+                HapticChip("Pulse", Modifier.weight(1f)) { onTestHaptic("volatile_pulse") }
             }
         }
     }
 
-    // 4. Cryptographic MWA Sealed Proofs Ledger
+    // Card 2: On-Chain Seals & Home Widget (Zero instructional prose!)
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
+        border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Solana MWA Sealed Proofs (${state.seals.size})", style = MaterialTheme.typography.titleMedium)
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = "On-Chain Seals (${state.seals.size})", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = if (state.connectedAddress == null) "CONNECT" else "DISCONNECT",
+                    text = if (state.connectedAddress == null) "Connect" else "Disconnect",
                     style = MaterialTheme.typography.labelSmall,
                     color = ForestEmerald,
                     modifier = Modifier.clickable { if (state.connectedAddress == null) onConnect() else onDisconnect() },
                 )
             }
+
             if (state.seals.isEmpty()) {
-                Text(
-                    text = "Tap 'Seal On-Chain Memo Tx' in Sanctuary to sign a verifiable Solana Memo transaction via Mobile Wallet Adapter.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 12.sp,
-                )
+                Text(text = "No sealed proofs yet.", style = MaterialTheme.typography.bodyMedium, fontSize = 13.sp)
             } else {
-                state.seals.take(5).forEach { s ->
-                    HorizontalDivider(color = HairlineSage.copy(alpha = 0.6f))
+                state.seals.take(4).forEach { s ->
+                    HorizontalDivider(color = HairlineSage.copy(alpha = 0.45f))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "${s.kind} · ${s.ecosystemState} · Pruned ${s.prunedCount}",
+                            text = "${s.kind} · ${s.ecosystemState}",
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = BotanicalInk,
                         )
                         Text(
-                            text = "Sig: ${s.signatureBase58.take(18)}…${s.signatureBase58.takeLast(10)}",
+                            text = "${s.signatureBase58.take(18)}…${s.signatureBase58.takeLast(10)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = ForestEmerald,
                         )
                     }
                 }
             }
-        }
-    }
 
-    // 5. Native Android Home-Screen Widget Sync
-    Surface(
-        onClick = onSyncWidget,
-        shape = RoundedCornerShape(16.dp),
-        color = SoftPaper,
-        border = BorderStroke(1.dp, HairlineSage),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Android Home-Screen Widget", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "Long-press home screen → Widgets → Solarium Sanctuary ($activeWeedsCount weeds active).",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 12.sp,
-                )
-            }
-            Text(text = "SYNC", style = MaterialTheme.typography.labelMedium, color = ForestEmerald)
+            HorizontalDivider(color = HairlineSage.copy(alpha = 0.45f))
+            TelemetryRow("Home-Screen Widget", "Sync ↗") { onSyncWidget() }
         }
     }
 }
@@ -1546,12 +1341,12 @@ private fun TelemetryRow(label: String, value: String, onClick: (() -> Unit)? = 
 private fun HapticChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(999.dp),
         color = SoftPaper,
-        border = BorderStroke(1.dp, HairlineSage),
+        border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.7f)),
         modifier = modifier,
     ) {
-        Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
             Text(
                 text = label,
                 fontFamily = FontFamily.Monospace,
@@ -1565,56 +1360,69 @@ private fun HapticChip(label: String, modifier: Modifier = Modifier, onClick: ()
 
 @Composable
 private fun MiniSegment(label: String, selected: Boolean, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) BotanicalInk else Color.Transparent, tween(220), label = "seg_bg")
+    val fg by animateColorAsState(if (selected) GalleryWhite else SageInk, tween(220), label = "seg_fg")
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) BotanicalInk else Color.Transparent)
+            .background(bg)
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
             text = label,
             fontFamily = FontFamily.SansSerif,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) GalleryWhite else SageInk,
+            color = fg,
         )
     }
 }
 
 @Composable
-private fun InstrumentBottomBar(
+private fun FloatingCapsuleDock(
     activeTab: InstrumentTab,
     onSelectTab: (InstrumentTab) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        color = GalleryWhite,
-        border = BorderStroke(1.dp, HairlineSage),
-        modifier = Modifier.fillMaxWidth(),
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = GalleryWhite.copy(alpha = 0.96f),
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, HairlineSage.copy(alpha = 0.7f)),
         ) {
-            InstrumentTab.entries.forEach { tab ->
-                val selected = tab == activeTab
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) EmeraldSoftBg else Color.Transparent)
-                        .clickable { onSelectTab(tab) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        text = tab.label,
-                        fontFamily = FontFamily.SansSerif,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) ForestEmerald else SageInk,
-                    )
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InstrumentTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    val pillBg by animateColorAsState(if (selected) EmeraldSoftBg else Color.Transparent, tween(220), label = "dock_bg")
+                    val textColor by animateColorAsState(if (selected) ForestEmerald else SageInk, tween(220), label = "dock_fg")
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(pillBg)
+                            .clickable { onSelectTab(tab) }
+                            .padding(horizontal = 15.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = tab.label,
+                            fontFamily = FontFamily.SansSerif,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -1627,7 +1435,7 @@ private fun CoingeckoAttributionFooter() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp)
+            .padding(top = 4.dp)
             .clickable {
                 runCatching {
                     context.startActivity(
@@ -1641,9 +1449,9 @@ private fun CoingeckoAttributionFooter() {
         horizontalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "Market & on-chain data powered by Coingecko API ↗",
+            text = "Powered by Coingecko API ↗",
             style = MaterialTheme.typography.labelSmall,
-            color = SageInk,
+            color = SageInk.copy(alpha = 0.75f),
         )
     }
 }

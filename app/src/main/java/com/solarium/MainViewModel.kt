@@ -113,6 +113,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val uiState: StateFlow<SolariumUiState> = _uiState.asStateFlow()
     private var searchJob: Job? = null
+    private var toastClearJob: Job? = null
+
+    private fun showToast(msg: String) {
+        _uiState.update { it.copy(statusBanner = msg) }
+        toastClearJob?.cancel()
+        toastClearJob = viewModelScope.launch {
+            delay(4200L)
+            _uiState.update { it.copy(statusBanner = null, lastPulseNotice = null) }
+        }
+    }
 
     init {
         SolariumAlertNotifier.ensureChannel(application)
@@ -375,13 +385,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val p = _uiState.value.pulse
         haptics.playMarketHeartbeat(p.hapticPattern, p.hapticBpm)
         val label = when (p.hapticPattern) {
-            "rising_bloom" -> "Rising Bloom (${p.hapticBpm} BPM · ${p.buyPressurePct}% buy flow)"
-            "volatile_pulse" -> "Volatility Pulse (${p.hapticBpm} BPM · SOL ${String.format("%+.2f%%", p.solChange24h)})"
-            else -> "Steady Tide (${p.hapticBpm} BPM · Calm liquidity)"
+            "rising_bloom" -> "Rising Bloom · ${p.hapticBpm} BPM"
+            "volatile_pulse" -> "Volatility Pulse · SOL ${String.format("%+.1f%%", p.solChange24h)}"
+            else -> "Steady Tide · ${p.hapticBpm} BPM"
         }
-        _uiState.update {
-            it.copy(lastPulseNotice = if (fromShake) "Pocket shake felt · $label" else label)
-        }
+        showToast(if (fromShake) "Pocket Pulse · $label" else label)
     }
 
     fun pruneWeed(mint: String) {
@@ -389,12 +397,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val next = _uiState.value.prunedMints + mint
         SolariumPrefs.savePrunedMints(getApplication(), next)
         val remaining = _uiState.value.ecosystem.weeds.count { it.mint !in next }
-        _uiState.update {
-            it.copy(
-                prunedMints = next,
-                statusBanner = if (remaining == 0) "Glass dome pruned clean · Serene Balance restored." else "Snipped coral weed ($remaining remaining).",
-            )
-        }
+        _uiState.update { it.copy(prunedMints = next) }
+        showToast(if (remaining == 0) "Dome cleared · Serene Balance" else "Snipped weed · $remaining left")
         syncHomeWidget(_uiState.value.ecosystem)
     }
 
@@ -404,12 +408,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         haptics.playPruneSnip()
         val next = _uiState.value.prunedMints + allMints
         SolariumPrefs.savePrunedMints(getApplication(), next)
-        _uiState.update {
-            it.copy(
-                prunedMints = next,
-                statusBanner = "Pruned all ${allMints.size} spam airdrops · Water clarity restored to 100%.",
-            )
-        }
+        _uiState.update { it.copy(prunedMints = next) }
+        showToast("Swept ${allMints.size} spam weeds · Water clarity 100%")
         syncHomeWidget(_uiState.value.ecosystem)
     }
 
@@ -509,11 +509,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isWalletBusy = true) }
         try {
             val msg = action()
-            if (msg != null) _uiState.update { it.copy(statusBanner = msg) }
+            if (msg != null) showToast(msg)
         } catch (e: SeekerConnectException) {
-            _uiState.update { it.copy(statusBanner = "Wallet action cancelled or failed (${e.code}).") }
+            showToast("Wallet cancelled (${e.code})")
         } catch (e: Exception) {
-            _uiState.update { it.copy(statusBanner = "Wallet notice: ${e.message?.take(90)}") }
+            showToast("Wallet notice: ${e.message?.take(70)}")
         } finally {
             _uiState.update { it.copy(isWalletBusy = false) }
         }
