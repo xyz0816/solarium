@@ -1,0 +1,38 @@
+# Solana Mobile dApp Store Publishing Manifest (Ready for Seeker dApp Store submission)
+publisher:
+  name: XYZ · Fufu Xu
+  website: https://xyz0816.github.io/xyz0816/
+  email: xyzwillbefine@gmail.com
+app:
+  name: Solarium
+  android_package: com.solarium
+  license_url: https://github.com/xyz0816/solarium/blob/main/LICENSE
+  copyright_url: https://github.com/xyz0816/solarium
+  privacy_policy_url: https://github.com/xyz0816/solarium#privacy
+  website: https://github.com/xyz0816/solarium
+  urls:
+    license_url: https://github.com/xyz0816/solarium/blob/main/LICENSE
+    copyright_url: https://github.com/xyz0816/solarium
+    privacy_policy_url: https://github.com/xyz0816/solarium#privacy
+    website: https://github.com/xyz0816/solarium
+  media:
+    - purpose: icon
+      uri: ./docs/screenshots/solarium-icon-512.png
+release:
+  android_details:
+    locales:
+      en-US:
+        name: Solarium
+        short_description: Sunlit botanical terrarium & tactile horological Solana instrument powered by Coingecko API.
+        long_description: |
+          Solarium turns your Solana wallet and live Coingecko on-chain telemetry into a living, sunlit glass botanical terrarium and Swiss-inspired tactile pocket instrument built natively for Solana Seeker.
+
+          - Tilt your phone to shift gravity-driven water depth (mapped to real pool liquidity)
+          - Tap the glass or shake in your pocket to feel live market heartbeat Android VibrationEffect waveforms
+          - Flip face-down on your desk to arm silent Zen Shield mode
+          - Prune real spoofed spam airdrops clinging as coral weeds to the glass
+          - Scrub 2013–2026 Coingecko historical market eras with watch-crown haptic clicks
+          - Cryptographically seal ecosystem proofs on Solana via Seeker Connect / Mobile Wallet Adapter
+          - Pin the native Android Home-Screen Widget to your Seeker launcher
+        new_in_version: Initial release for Long Tail Hackathon (Coingecko API x Solana Mobile Seeker Track).
+        saga_features: Native Jetpack Compose physics terrarium, Android VibrationEffect watch-crown haptics, gravity sensor water tilt, face-down Zen Shield, Seeker Connect MWA signing, SGT/SKR detection, and native Home-Screen Widget.

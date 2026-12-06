@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Botanical Glass Terrarium Orbital Mark -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,22 A32,32 0 1,0 54,86 A32,32 0 1,0 54,22 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#1E6B4B" />
+    <path
+        android:fillColor="#261E6B4B"
+        android:pathData="M24,62 Q40,56 54,62 Q68,68 84,62 A32,32 0 0,1 24,62 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,76 L54,38"
+        android:strokeWidth="2.6"
+        android:strokeColor="#162921"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#1E6B4B"
+        android:pathData="M54,58 Q40,52 42,40 Q52,44 54,58 Z" />
+    <path
+        android:fillColor="#1E6B4B"
+        android:pathData="M54,48 Q68,42 66,30 Q56,34 54,48 Z" />
+    <path
+        android:fillColor="#B3823D"
+        android:pathData="M54,35 A3,3 0 1,0 54,41 A3,3 0 1,0 54,35 Z" />
+</vector>
